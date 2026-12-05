@@ -15,6 +15,7 @@
 
 import collections
 import dataclasses
+import warnings
 from typing import Any
 
 # pylint: disable=g-bad-import-order
@@ -140,6 +141,7 @@ def classify_relevance_and_rate(
 ) -> dict[str, Any]:
   """Classify relevance of and rate all given atomic facts."""
   checked_statements, revised_fact_dicts, past_steps_dicts = [], [], []
+  num_dropped = 0
 
   for sentence_data in sentences_and_atomic_facts:
     sentence = sentence_data['sentence']
@@ -170,13 +172,49 @@ def classify_relevance_and_rate(
         checked_statements.append(checked_statement)
         revised_fact_dicts.append(revised_fact_dict)
         past_steps_dicts.append(past_steps_dict)
+      else:
+        num_dropped += 1
 
   return {
       'checked_statements': [item.data for item in checked_statements],
+      'num_dropped': num_dropped,
       'revised_fact_jsonified_all': revised_fact_dicts,
       'past_steps_jsonified_all': past_steps_dicts,
       **count_labels(checked_statements=checked_statements),
   }
+
+
+def get_num_dropped(rating: dict[str, Any]) -> int:
+  """Recovers dropped claim counts and warns about incomplete evaluations."""
+  if 'checked_statements' in rating:
+    num_checked = len(rating['checked_statements'])
+  else:
+    num_checked = sum(
+        rating.get(label, 0)
+        for label in (SUPPORTED_LABEL, NOT_SUPPORTED_LABEL, IRRELEVANT_LABEL)
+    )
+  num_dropped = rating.get(
+      'num_dropped', max(0, rating.get('num_claims', num_checked) - num_checked)
+  )
+  if (
+      'num_claims' in rating
+      and num_checked + num_dropped != rating['num_claims']
+  ):
+    warnings.warn(
+        'SAFE claim counts do not reconcile: '
+        f'{num_checked} checked + {num_dropped} dropped '
+        f"!= {rating['num_claims']} submitted.",
+        RuntimeWarning,
+        stacklevel=2,
+    )
+  if num_dropped:
+    warnings.warn(
+        f'SAFE dropped {num_dropped} claim(s) after evaluation failed. '
+        'F1 uses only the surviving claims.',
+        RuntimeWarning,
+        stacklevel=2,
+    )
+  return num_dropped
 
 
 def main(prompt: str, response: str, rater: modeling.Model) -> dict[str, Any]:

@@ -157,6 +157,9 @@ def add_aggregation(
         and safe.NOT_SUPPORTED_LABEL in prompt_data[eval_key]
         and safe.IRRELEVANT_LABEL in prompt_data[eval_key]
     ):
+      prompt_data[eval_key]['num_dropped'] = safe.get_num_dropped(
+          prompt_data[eval_key]
+      )
       f1_key = f'{_F1}_{maybe_max_claims}'
       prompt_data[eval_key][f1_key] = metric_utils.calculate_metrics(
           supported=prompt_data[eval_key][safe.SUPPORTED_LABEL],
@@ -179,13 +182,19 @@ def print_results(
     add_aggregation(per_prompt_data, maybe_max_claims, eval_side_key)
     utils.print_divider()
     utils.print_info(f'{result_data[SIDE_TO_SIDE_STR[side]]}')
+    total_dropped = sum(
+        r[eval_side_key].get('num_dropped', 0)
+        for r in per_prompt_data if eval_side_key in r
+    )
+    result_data[f'{side}_num_dropped'] = total_dropped
+    utils.print_info(f'Claims dropped during evaluation: {total_dropped}')
 
     # Only compute averages for numerical evaluation metrics
     for metric, value in per_prompt_data[0][eval_side_key].items():
       if isinstance(value, float) or isinstance(value, int):
         all_values = [
             r[eval_side_key][metric] for r in per_prompt_data
-            if eval_side_key in r
+            if eval_side_key in r and metric in r[eval_side_key]
         ]
         avg_value, std_value = np.mean(all_values), np.std(all_values)
         result_data[f'{side}_avg_{metric}'] = avg_value

@@ -260,6 +260,83 @@ class SearchAugmentedFactualityEvalTest(absltest.TestCase):
     self.assertEqual(actual_revised_dict, _TEST_RELEVANCE_DATA)
     self.assertEqual(actual_steps_dict, _TEST_GOOGLE_SEARCH_DICT)
 
+  @mock.patch('common.utils.maybe_print_error')
+  @mock.patch(
+      'eval.safe.search_augmented_factuality_eval.'
+      'classify_relevance_and_rate_single'
+  )
+  def test_classify_relevance_and_rate_reports_dropped_fact(
+      self,
+      mock_classify_relevance_and_rate_single: mock.Mock,
+      mock_maybe_print_error: mock.Mock,
+  ) -> None:
+    failed_fact = 'A claim whose evaluation always fails.'
+    mock_classify_relevance_and_rate_single.side_effect = [
+        (
+            _TEST_CHECKED_STATEMENT,
+            _TEST_RELEVANCE_DATA,
+            _TEST_GOOGLE_SEARCH_DICT,
+        ),
+        ValueError('Evaluation failed'),
+        ValueError('Evaluation failed'),
+        ValueError('Evaluation failed'),
+    ]
+
+    actual_output = (
+        search_augmented_factuality_eval.classify_relevance_and_rate(
+            prompt=_TEST_PROMPT,
+            response=_TEST_RESPONSE,
+            sentences_and_atomic_facts=[{
+                'sentence': _TEST_STATEMENT,
+                'atomic_facts': [_TEST_ATOMIC_FACT, failed_fact],
+            }],
+            rater=_TEST_RATER,
+        )
+    )
+
+    self.assertEqual(
+        actual_output['checked_statements'],
+        [_TEST_CHECKED_STATEMENT.data],
+    )
+    self.assertEqual(mock_classify_relevance_and_rate_single.call_count, 4)
+    self.assertEqual(mock_maybe_print_error.call_count, 3)
+    self.assertIn('num_dropped', actual_output)
+    self.assertEqual(actual_output['num_dropped'], 1)
+    self.assertEqual(
+        len(actual_output['checked_statements']) + actual_output['num_dropped'],
+        2,
+    )
+
+  def test_get_num_dropped_complete_rating(self) -> None:
+    rating = {
+        'num_claims': 2, 'checked_statements': [{}, {}], 'num_dropped': 0
+    }
+    self.assertEqual(search_augmented_factuality_eval.get_num_dropped(rating), 0)
+
+  def test_get_num_dropped_legacy_partial_rating(self) -> None:
+    rating = {'num_claims': 4, 'checked_statements': [{}]}
+    with self.assertWarnsRegex(RuntimeWarning, 'dropped 3 claim'):
+      self.assertEqual(
+          search_augmented_factuality_eval.get_num_dropped(rating), 3
+      )
+
+  def test_get_num_dropped_legacy_label_counts(self) -> None:
+    rating = {
+        'num_claims': 3,
+        search_augmented_factuality_eval.SUPPORTED_LABEL: 1,
+        search_augmented_factuality_eval.NOT_SUPPORTED_LABEL: 0,
+        search_augmented_factuality_eval.IRRELEVANT_LABEL: 1,
+    }
+    with self.assertWarnsRegex(RuntimeWarning, 'dropped 1 claim'):
+      self.assertEqual(
+          search_augmented_factuality_eval.get_num_dropped(rating), 1
+      )
+
+  def test_get_num_dropped_inconsistent_counts(self) -> None:
+    rating = {'num_claims': 2, 'checked_statements': [{}], 'num_dropped': 0}
+    with self.assertWarnsRegex(RuntimeWarning, 'do not reconcile'):
+      search_augmented_factuality_eval.get_num_dropped(rating)
+
   def test_classify_relevance_and_rate_no_atomic_facts(self) -> None:
     self.assertRaises(
         AssertionError,
@@ -299,6 +376,7 @@ class SearchAugmentedFactualityEvalTest(absltest.TestCase):
         search_augmented_factuality_eval.SUPPORTED_LABEL: 1
     }
     expected_output = {
+        'num_dropped': 0,
         'checked_statements': [_TEST_CHECKED_STATEMENT.data],
         'revised_fact_jsonified_all': [_TEST_RELEVANCE_DATA],
         'past_steps_jsonified_all': [_TEST_GOOGLE_SEARCH_DICT],
@@ -341,6 +419,7 @@ class SearchAugmentedFactualityEvalTest(absltest.TestCase):
     mock_classify_relevance_and_rate_single.side_effect = ValueError()
     mock_count_labels.return_value = {}
     expected_output = {
+        'num_dropped': 1,
         'checked_statements': [],
         'revised_fact_jsonified_all': [],
         'past_steps_jsonified_all': [],

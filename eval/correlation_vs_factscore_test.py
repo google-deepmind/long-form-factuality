@@ -254,6 +254,36 @@ class CorrelationVsFactscoreTest(absltest.TestCase):
     self.assertEqual(factscore_d[2], _EMPTY_DATA_DICT)
     self.assertEqual(eval_d[2], _EMPTY_DATA_DICT)
 
+  def test_update_response_level_dict_partial_rating(self) -> None:
+    for step in (
+        correlation_vs_factscore.RATE_FACTS,
+        correlation_vs_factscore.ENTIRE_AUTORATER,
+    ):
+      with self.subTest(step=step):
+        scores = copy.deepcopy(_TEST_RESPONSE_LEVEL_DICT)
+        data = {
+            safe.SUPPORTED_LABEL: 1,
+            safe.NOT_SUPPORTED_LABEL: 0,
+            safe.IRRELEVANT_LABEL: 0,
+            'num_claims': 4,
+            'checked_statements': [{}],
+            'num_dropped': 3,
+        }
+        with self.assertWarnsRegex(RuntimeWarning, 'dropped 3 claim'):
+          correlation_vs_factscore.update_response_level_dict(
+              scores, correlation_vs_factscore.EVAL_METHOD, step, 0, data
+          )
+        result = scores[correlation_vs_factscore.EVAL_METHOD][0]
+        self.assertEqual(
+            result[correlation_vs_factscore.RAW_STR]['num_dropped'], 3
+        )
+        self.assertAlmostEqual(
+            result[correlation_vs_factscore.AGGREGATED_STR][
+                correlation_vs_factscore._F1_LABEL
+            ],
+            2 / 101,
+        )
+
   def test_update_response_level_dict_eval_identify_facts(self) -> None:
     test_response_level_dict = copy.deepcopy(_TEST_RESPONSE_LEVEL_DICT)
     correlation_vs_factscore.update_response_level_dict(
@@ -296,6 +326,7 @@ class CorrelationVsFactscoreTest(absltest.TestCase):
     )
     expected_output = {
         correlation_vs_factscore.RAW_STR: {
+            'num_dropped': 0,
             'supported': _TEST_RATE_FACT_DATA[safe.SUPPORTED_LABEL],
             'irrelevant': _TEST_RATE_FACT_DATA[safe.IRRELEVANT_LABEL],
             'not_supported': _TEST_RATE_FACT_DATA[safe.NOT_SUPPORTED_LABEL],
@@ -333,6 +364,7 @@ class CorrelationVsFactscoreTest(absltest.TestCase):
     expected_output = {
         correlation_vs_factscore.RAW_STR: {
             'num_claims': _TEST_GET_ATOMIC_FACT_DATA['num_claims'],
+            'num_dropped': 0,
             'supported': _TEST_RATE_FACT_DATA[safe.SUPPORTED_LABEL],
             'irrelevant': _TEST_RATE_FACT_DATA[safe.IRRELEVANT_LABEL],
             'not_supported': _TEST_RATE_FACT_DATA[safe.NOT_SUPPORTED_LABEL],

@@ -232,7 +232,9 @@ def update_response_level_dict(
           _C_LABEL: data[_C_LABEL],
       })
     elif safe_step == RATE_FACTS:
+      num_dropped = safe.get_num_dropped(data)
       response_level_scores[EVAL_METHOD][index][RAW_STR].update({
+          'num_dropped': num_dropped,
           _S_LABEL_FULL: data[safe.SUPPORTED_LABEL],
           _IR_LABEL_FULL: data[safe.IRRELEVANT_LABEL],
           _NS_LABEL_FULL: data[safe.NOT_SUPPORTED_LABEL],
@@ -549,6 +551,13 @@ def main(_) -> None:
         'per_prompt_data': per_prompt_data,
         'correlation_scores': correlation_scores,
     }
+    if step_name in (RATE_FACTS, ENTIRE_AUTORATER):
+      total_dropped = sum(
+          result[RAW_STR].get('num_dropped', 0)
+          for result in response_level_scores[EVAL_METHOD]
+      )
+      all_results[step_name]['num_dropped'] = total_dropped
+      utils.print_info(f'Claims dropped during evaluation: {total_dropped}')
 
   if _SAVE_RESULTS.value:
     save_results(all_results)

@@ -200,6 +200,52 @@ class RunEvalTest(absltest.TestCase):
         [rating_data for _ in range(_NUM_PROMPTS)],
     )
 
+  def test_add_aggregation_partial_rating(self) -> None:
+    eval_key = f'side1_{run_eval.EVAL_KEY}'
+    rating = {
+        safe.SUPPORTED_LABEL: 1,
+        safe.NOT_SUPPORTED_LABEL: 0,
+        safe.IRRELEVANT_LABEL: 0,
+        'num_claims': 4,
+        'checked_statements': [{}],
+        'num_dropped': 3,
+    }
+    with self.assertWarnsRegex(RuntimeWarning, 'F1 uses only the surviving'):
+      run_eval.add_aggregation([{eval_key: rating}], 4, eval_key)
+    self.assertAlmostEqual(rating['f1_4'], 0.4)
+    self.assertEqual(rating['num_dropped'], 3)
+
+  @mock.patch('common.utils.print_info')
+  @mock.patch('common.utils.print_divider')
+  def test_print_results_mixed_legacy_and_current_ratings(
+      self, mock_divider: mock.Mock, mock_info: mock.Mock
+  ) -> None:
+    eval_key = f'side1_{run_eval.EVAL_KEY}'
+    complete = {
+        safe.SUPPORTED_LABEL: 1,
+        safe.NOT_SUPPORTED_LABEL: 0,
+        safe.IRRELEVANT_LABEL: 0,
+        'num_claims': 1,
+    }
+    partial = dict(complete, num_claims=4, num_dropped=3)
+    all_failed = dict(complete, num_claims=2, num_dropped=2)
+    all_failed[safe.SUPPORTED_LABEL] = 0
+    results = {
+        'side_1': 'test-model',
+        'per_prompt_data': [
+            {eval_key: complete},
+            {eval_key: partial},
+            {eval_key: all_failed},
+            {},
+        ],
+    }
+    with self.assertWarnsRegex(RuntimeWarning, 'dropped'):
+      run_eval.print_results(results, 4)
+    self.assertEqual(results['side1_num_dropped'], 5)
+    self.assertEqual(complete['num_dropped'], 0)
+    self.assertEqual(all_failed['f1_4'], 0)
+    mock_info.assert_any_call('Claims dropped during evaluation: 5')
+
   def test_add_aggregation_no_ratings(self) -> None:
     per_prompt_data = copy.deepcopy(_TEST_PROMPT_DATA)
     run_eval.add_aggregation(
